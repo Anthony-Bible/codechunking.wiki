@@ -1,7 +1,7 @@
 - [[Home]]
 
 <details closed>
-  <summary> **Configuration**  </summary>
+  <summary>Configuration  </summary>
 
   - [Overview](configuration/Configuration.md)
   - [API Configuration](configuration/API-Configuration.md)
