@@ -1,6 +1,8 @@
 - [[Home]]
 
-- Configuration
+<details open>
+  <summary>Configuration</summary>
+
   - [Overview](configuration/Configuration.md)
   - [API Configuration](configuration/API-Configuration.md)
   - [Database Configuration](configuration/Database-Configuration.md)
@@ -9,3 +11,6 @@
   - [Logging Configuration](configuration/Logging-Configuration.md)
   - [NATS Configuration](configuration/NATS-Configuration.md)
   - [Worker Configuration](configuration/Worker-Configuration.md)
+
+</details>
+
