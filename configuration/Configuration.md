@@ -98,7 +98,7 @@ nats:
 
 gemini:
   api_key: ${CODECHUNK_GEMINI_API_KEY}
-  model: text-embedding-004
+  model: gemini-embedding-001
   max_retries: 3
   timeout: 30s
 
