@@ -14,3 +14,10 @@
 
 </details>
 
+<details closed>
+  <summary>Usage </summary>
+  - [Searching](usage/search-api-guide.md)
+
+
+</details>
+

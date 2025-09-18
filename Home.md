@@ -10,3 +10,4 @@ Configuration reference
 - [[Gemini Configuration]]
 - [[Logging Configuration]]
 - [[Git Configuration]]
+- [[Search Api Guide]]
