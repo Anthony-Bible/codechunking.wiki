@@ -1,6 +1,6 @@
 Welcome to the codechunking wiki!
 
-Configuration reference
+## Configuration
 
 - [[Configuration]]
 - [[API Configuration]]
@@ -10,4 +10,11 @@ Configuration reference
 - [[Gemini Configuration]]
 - [[Logging Configuration]]
 - [[Git Configuration]]
+
+## Usage
+
 - [[Search Api Guide]]
+
+## Maintenance
+
+- [[Path Migration]]

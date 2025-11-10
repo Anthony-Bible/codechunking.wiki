@@ -18,6 +18,11 @@
   <summary>Usage </summary>
   - [Searching](usage/search-api-guide.md)
 
+</details>
+
+<details closed>
+  <summary>Maintenance </summary>
+  - [Path Migration](maintenance/Path-Migration.md)
 
 </details>
 
