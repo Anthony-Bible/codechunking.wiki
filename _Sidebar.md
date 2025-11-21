@@ -9,6 +9,7 @@
   - [Gemini Configuration](configuration/Gemini-Configuration.md)
   - [Git Configuration](configuration/Git-Configuration.md)
   - [Logging Configuration](configuration/Logging-Configuration.md)
+  - [Middleware Configuration](configuration/Middleware-Configuration.md)
   - [NATS Configuration](configuration/NATS-Configuration.md)
   - [Worker Configuration](configuration/Worker-Configuration.md)
 
