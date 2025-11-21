@@ -21,8 +21,9 @@
 </details>
 
 <details closed>
-  <summary>Maintenance </summary>
-  - [Path Migration](maintenance/Path-Migration.md)
+  <summary>Performance </summary>
+  - [Vector Storage Performance](performance/vector-storage-performance.md)
 
 </details>
+
 

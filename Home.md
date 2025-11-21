@@ -14,7 +14,3 @@ Welcome to the codechunking wiki!
 ## Usage
 
 - [[Search Api Guide]]
-
-## Maintenance
-
-- [[Path Migration]]

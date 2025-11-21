@@ -88,7 +88,9 @@ Available values for `visibility` parameter:
     "applied_filters": {
       "languages": ["go", "typescript"],
       "types": ["function", "method"],
-      "similarity_threshold": 0.7
+      "file_types": [".go", ".ts"],
+      "similarity_threshold": 0.7,
+      "iterative_scan_used": true
     }
   }
 }
@@ -352,10 +354,65 @@ curl -X POST http://localhost:8080/search \
    {"similarity_threshold": 0.8}
    ```
 
-3. **Repository Filtering**: Search specific repositories when possible
+3. **Repository Filtering**: Search specific repositories when possible - **CRITICAL for pgvector iterative scanning**
    ```json
    {"repository_ids": ["known-repo-id"]}
    ```
+
+4. **Language and File Extension Filtering**: These work seamlessly with pgvector iterative scanning to guarantee result counts
+   ```json
+   {"languages": ["go"], "file_types": [".go"]}
+   ```
+
+### pgvector Iterative Scanning (New Feature)
+
+**Problem Solved**: Traditional vector search with filters often returns fewer results than requested because filters are applied after the index scan. For example, asking for 20 results might only return 3 if the filters are very selective.
+
+**Solution**: pgvector 0.8.0+ iterative scanning automatically continues searching when filters reduce result count, ensuring you get the requested number of results.
+
+#### How It Works
+
+```json
+{
+  "query": "database connection",
+  "repository_ids": ["backend-service"],
+  "languages": ["go"],
+  "limit": 15
+}
+```
+
+**With iterative scanning enabled:**
+1. pgvector performs initial vector search for 15 candidates
+2. Applies repository/language filters at SQL level
+3. If < 15 results remain, pgvector automatically expands search
+4. Continues until 15 matching results found or no more candidates
+5. Returns exactly the number of results you requested (if available)
+
+#### Filter Types
+
+**✅ SQL-Level Filters (Full iterative scanning benefits):**
+- `repository_ids` - Repository filtering
+- `languages` - Programming language filtering
+- `file_types` - File extension filtering
+- `types` - Semantic construct filtering
+
+**⚠️ Application-Level Filters (Still work, but filters applied after search):**
+- `entity_name` - Entity name matching
+- `visibility` - Visibility modifier filtering
+
+**Example with SQL-Level Filters:**
+```json
+{
+  "query": "authentication middleware",
+  "repository_ids": ["auth-service"],
+  "languages": ["go", "typescript"],
+  "types": ["function", "method"],
+  "file_types": [".go", ".ts"],
+  "limit": 20
+}
+```
+
+This query will return up to 20 highly relevant results, with pgvector automatically expanding the search scope if needed to find enough matches across your filtered repositories and languages.
 
 ### Advanced Usage Patterns
 
