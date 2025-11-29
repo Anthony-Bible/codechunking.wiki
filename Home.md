@@ -6,17 +6,17 @@ Welcome to the codechunking wiki!
 
 ## Configuration
 
-- [📖 **Configuration Reference**](configuration-reference) - *Complete reference guide*
-- [[Configuration]]
-- [[API Configuration]]
-- [[Worker Configuration]]
-- [[Database Configuration]]
-- [[NATS Configuration]]
-- [[Gemini Configuration]]
-- [[Logging Configuration]]
-- [[Git Configuration]]
+- [📖 **Configuration Reference**](configuration reference) - *Complete reference guide*
+- [[configuration/Configuration]]
+- [[configuration/API Configuration]]
+- [[configuration/Worker Configuration]]
+- [[configuration/Database Configuration]]
+- [[configuration/NATS Configuration]]
+- [[configuration/Gemini Configuration]]
+- [[configuration/Logging Configuration]]
+- [[configuration/Git Configuration]]
 
 ## Usage
 
-- [📦 **Batch Processing Guide**](batch-processing.md) - *Architecture and optimization*
-- [[Search Api Guide]]
+- [[usage/Batch Processing Guide]] - *Architecture and optimization*
+- [[usage/search guide]]

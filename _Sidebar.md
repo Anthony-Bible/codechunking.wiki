@@ -3,16 +3,16 @@
 <details closed>
   <summary>Configuration  </summary>
 
-  - [📖 **Configuration Reference**](configuration-reference) - *Complete reference guide*
-  - [Overview](configuration/Configuration)
-  - [API Configuration](configuration/API-Configuration)
-  - [Database Configuration](configuration/Database-Configuration)
-  - [Gemini Configuration](configuration/Gemini-Configuration)
-  - [Git Configuration](configuration/Git-Configuration)
-  - [Logging Configuration](configuration/Logging-Configuration)
-  - [Middleware Configuration](configuration/Middleware-Configuration)
-  - [NATS Configuration](configuration/NATS-Configuration)
-  - [Worker Configuration](configuration/Worker-Configuration)
+  - [📖 **Configuration Reference**](configuration reference) - *Complete reference guide*
+  - [[configuration/Configuration]]
+  - [[configuration/API Configuration]]
+  - [[configuration/Database Configuration]]
+  - [[configuration/Gemini Configuration]]
+  - [[configuration/Git Configuration]]
+  - [[configuration/Logging Configuration]]
+  - [[configuration/Middleware Configuration]]
+  - [[configuration/NATS Configuration]]
+  - [[configuration/Worker Configuration]]
 
 </details>
 
@@ -20,15 +20,15 @@
 <details closed>
   <summary>Usage Guides </summary>
 
-  - [[Batch Processing Guide]]
+  - [[usage/Batch Processing Guide]]
 
-  - [Searching](./usage/search-api-guide)
+  - [[usage/search guide]]
 
 </details>
 
 <details closed>
   <summary>Performance </summary>
-  - [Vector Storage Performance](performance/vector-storage-performance)
+  - [[performance/vector storage performance]]
 
 </details>
 
