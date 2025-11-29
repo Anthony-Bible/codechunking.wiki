@@ -20,7 +20,7 @@
 <details closed>
   <summary>Usage Guides </summary>
 
-  - [Batch Processing Guide](./usage/batch-processing)
+  - [Batch Processing Guide](./usage/batch-processing.md)
 
   - [Searching](usage/search-api-guide)
 
