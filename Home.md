@@ -1,7 +1,12 @@
 Welcome to the codechunking wiki!
 
+## Quick Start
+
+**🆕 New:** [📖 **Configuration Reference**](configuration-reference.md) - Complete configuration guide with all options and possible values
+
 ## Configuration
 
+- [📖 **Configuration Reference**](configuration-reference.md) - *Complete reference guide*
 - [[Configuration]]
 - [[API Configuration]]
 - [[Worker Configuration]]
