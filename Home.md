@@ -6,7 +6,7 @@ Welcome to the codechunking wiki!
 
 ## Configuration
 
-- [📖 **Configuration Reference**](configuration-reference.md) - *Complete reference guide*
+- [📖 **Configuration Reference**](configuration-reference) - *Complete reference guide*
 - [[Configuration]]
 - [[API Configuration]]
 - [[Worker Configuration]]

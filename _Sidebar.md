@@ -3,7 +3,7 @@
 <details closed>
   <summary>Configuration  </summary>
 
-  - [📖 **Configuration Reference**](configuration-reference.md) - *Complete reference guide*
+  - [📖 **Configuration Reference**](configuration-reference) - *Complete reference guide*
   - [Overview](configuration/Configuration.md)
   - [API Configuration](configuration/API-Configuration.md)
   - [Database Configuration](configuration/Database-Configuration.md)
