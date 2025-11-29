@@ -19,7 +19,7 @@
 
 <details closed>
   <summary>Usage </summary>
-  - [Batch Processing Guide](batch-processing) - Architecture and optimization
+  - [Batch Processing Guide](batch-processing) 
   - [Searching](usage/search-api-guide)
 
 </details>
