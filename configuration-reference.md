@@ -70,9 +70,24 @@ The CodeChunking system uses a hierarchical configuration approach:
 | `iterative_scan_mode` | string | `"relaxed_order"` | `"off"`, `"strict_order"`, `"relaxed_order"` | `CODECHUNK_SEARCH_ITERATIVE_SCAN_MODE` |
 
 **Scan Mode Descriptions:**
+
+📚 **Related Documentation**: [pgvector 0.8.0 Performance Guide](https://github.com/pgvector/pgvector/tree/0.8.0#performance-tips) | [Iterative Search Overview](https://pgvector.org/documentation/#iterative-search)
+
 - `"off"`: Disable iterative scanning, use exact k-NN search only
+  - **Best for**: Small datasets, when perfect accuracy is required
+  - **Performance**: Slower, but most accurate results
+  - **Memory**: Lower memory usage
+
 - `"strict_order"`: Strict similarity ordering in iterative scans
+  - **Best for**: Medium-sized datasets where accuracy is priority
+  - **Performance**: Balanced performance with strict similarity ranking
+  - **Behavior**: Always returns results in strict similarity order
+
 - `"relaxed_order"`: Relaxed ordering for better performance (default)
+  - **Best for**: Large datasets, production workloads
+  - **Performance**: Faster search with slightly relaxed ordering
+  - **Behavior**: May trade perfect ordering for significant speed improvements
+  - **Recommended**: Best choice for most production scenarios
 
 ### Gemini Configuration (`gemini`)
 
@@ -97,6 +112,8 @@ The CodeChunking system uses a hierarchical configuration approach:
 
 ### Batch Processing Configuration (`batch_processing`)
 
+📘 **Detailed Guide**: [📦 **Batch Processing Guide**](batch-processing.md) - Complete guide to batch processing architecture, priorities, and optimization
+
 #### Core Settings
 
 | Setting | Type | Default | Possible Values | Description |
@@ -109,19 +126,80 @@ The CodeChunking system uses a hierarchical configuration approach:
 
 #### Priority Levels
 
-- `"realtime"`: Highest priority, fastest processing
-- `"interactive"`: High priority for interactive applications
-- `"background"`: Default priority for bulk processing
-- `"batch"`: Lowest priority for large batch jobs
+🎯 **Priority Selection Guide**: Choose the right priority based on your use case requirements for latency, throughput, and resource utilization.
+
+##### 🚀 `"realtime"` - Ultra-Low Latency
+- **Purpose**: Immediate processing for time-critical operations
+- **Use Cases**:
+  - Real-time code completion suggestions
+  - Live code analysis in IDE plugins
+  - Interactive debugging tools
+  - API endpoints requiring < 100ms response times
+- **Characteristics**:
+  - Small batch sizes (1-25 chunks)
+  - Shortest timeouts (2-5 minutes)
+  - Highest queue priority
+  - Optimal for: Immediate user interactions
+- **Performance Profile**: Lowest latency, lowest throughput
+
+##### ⚡ `"interactive"` - Low Latency
+- **Purpose**: Responsive processing for user-facing applications
+- **Use Cases**:
+  - Web application search queries
+  - Code exploration interfaces
+  - Documentation generation
+  - Pull request analysis
+- **Characteristics**:
+  - Moderate batch sizes (3-50 chunks)
+  - Short timeouts (5-10 minutes)
+  - High queue priority
+  - Optimal for: User-driven operations
+- **Performance Profile**: Low latency, good throughput
+
+##### 🔄 `"background"` - Balanced Performance
+- **Purpose**: Bulk processing with balanced efficiency
+- **Use Cases**:
+  - Repository indexing jobs
+  - Batch code analysis
+  - Scheduled processing tasks
+  - Historical data processing
+- **Characteristics**:
+  - Larger batch sizes (10-200 chunks)
+  - Medium timeouts (15-30 minutes)
+  - Standard queue priority (default)
+  - Optimal for: Most back-end processing
+- **Performance Profile**: Balanced latency/throughput (recommended default)
+
+##### 📦 `"batch"` - High Throughput
+- **Purpose**: Maximum efficiency for large-scale processing
+- **Use Cases**:
+  - Mass repository ingestion
+  - Historical migration jobs
+  - Overnight batch processing
+  - Analytics and reporting
+- **Characteristics**:
+  - Largest batch sizes (25-500 chunks)
+  - Longest timeouts (20-60 minutes)
+  - Lowest queue priority
+  - Optimal for: Non-urgent bulk workloads
+- **Performance Profile**: Highest latency, maximum throughput
 
 #### Batch Size Configuration (`batch_sizes`)
 
-| Priority | Min | Max | Timeout | Description |
-|----------|-----|-----|---------|-------------|
-| `realtime` | 1-5 | 5-25 | 2m-5m | Immediate processing |
-| `interactive` | 3-5 | 10-50 | 5m-10m | Interactive applications |
-| `background` | 10-50 | 50-200 | 15m-30m | Bulk processing |
-| `batch` | 25-100 | 200-500 | 20m-60m | Large batch jobs |
+| Priority | Min | Max | Timeout | Optimal Use Cases | Resource Profile |
+|----------|-----|-----|---------|-------------------|------------------|
+| `realtime` | 1-5 | 5-25 | 2m-5m | IDE integrations, live search | Low memory, high CPU priority |
+| `interactive` | 3-5 | 10-50 | 5m-10m | Web apps, API endpoints | Moderate memory, high CPU priority |
+| `background` | 10-50 | 50-200 | 15m-30m | Repository indexing, jobs | Higher memory, standard CPU |
+| `batch` | 25-100 | 200-500 | 20m-60m | Mass ingestion, migrations | High memory, batch-optimized |
+
+**🔧 Configuration Guidance:**
+
+- **Development**: Use smaller batches for faster iteration
+- **Production**: Scale up batches for cost efficiency
+- **High Traffic**: Favor realtime/interactive priorities
+- **Off-Peak**: Use background/batch priorities to maximize throughput
+- **Resource Constraints**: Reduce max batch sizes to limit memory usage
 
 #### Retry Configuration
 

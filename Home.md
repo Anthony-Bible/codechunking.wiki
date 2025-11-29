@@ -18,4 +18,5 @@ Welcome to the codechunking wiki!
 
 ## Usage
 
+- [📦 **Batch Processing Guide**](batch-processing.md) - *Architecture and optimization*
 - [[Search Api Guide]]

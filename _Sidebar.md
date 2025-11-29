@@ -18,6 +18,7 @@
 
 <details closed>
   <summary>Usage </summary>
+  - [📦 Batch Processing Guide](batch-processing.md) - *Architecture and optimization*
   - [Searching](usage/search-api-guide)
 
 </details>
