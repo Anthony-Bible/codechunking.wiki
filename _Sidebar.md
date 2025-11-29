@@ -19,7 +19,8 @@
 
 <details closed>
   <summary>Usage </summary>
-  - [Batch Processing Guide](batch-processing) 
+
+  - [Batch Processing Guide](batch-processing)
   - [Searching](usage/search-api-guide)
 
 </details>
