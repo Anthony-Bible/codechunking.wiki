@@ -18,9 +18,11 @@
 
 
 <details closed>
-    <summary>Usage Guides </summary>
-      - [Batch Processing Guide](./usage/batch-processing)
-      - [Searching](usage/search-api-guide)
+  <summary>Usage Guides </summary>
+
+  - [Batch Processing Guide](./usage/batch-processing)
+
+  - [Searching](usage/search-api-guide)
 
 </details>
 
