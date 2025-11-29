@@ -2,7 +2,7 @@ Welcome to the codechunking wiki!
 
 ## Quick Start
 
-**🆕 New:** [📖 **Configuration Reference**](configuration-reference.md) - Complete configuration guide with all options and possible values
+**🆕 New:** [📖 **Configuration Reference**](configuration-reference) - Complete configuration guide with all options and possible values
 
 ## Configuration
 
