@@ -1,501 +1,484 @@
 # Batch Processing Guide
 
-This guide explains the CodeChunking system's advanced batch processing architecture, priority queue system, and embedding generation workflow.
+This guide explains the CodeChunking system's batch processing architecture and embedding generation workflow.
 
 ## Overview
 
-The CodeChunking system uses a sophisticated batch processing architecture that enables efficient embedding generation at scale through:
+The CodeChunking system uses a multi-layer batch processing architecture that enables efficient embedding generation at scale through:
 
-- **Priority-based queue management** - Different processing priorities for different use cases
-- **Adaptive batching** - Dynamic batch sizing based on workload characteristics
-- **Multiple processing strategies** - Sequential and batch modes with intelligent fallback
-- **Cost optimization** - Efficient API usage through strategic batching
+- **Three-layer processing architecture** - Batch submission, progress tracking, and queue management
+- **FIFO queue management** - Simple first-in-first-out processing for consistent ordering
+- **Rate-limit aware submission** - Exponential backoff with global rate limit detection
+- **Token counting** - Pre-flight token counting with progressive chunk saving
+- **Automatic fallback** - Sequential processing fallback when batch operations fail
 
 ## Architecture
 
 ```
-┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
-│   API Request   │───▶│  Priority Queue  │───▶│  Batch Manager  │
-│                 │    │                  │    │                 │
-│ - Priority Set  │    │ - Realtime       │    │ - Smart Batching│
-│ - Chunk Count   │    │ - Interactive    │    │ - Rate Limiting │
-│ - Deadline      │    │ - Background     │    │ - Fallback      │
-│                 │    │ - Batch          │    │                 │
-└─────────────────┘    └──────────────────┘    └─────────────────┘
-                                                       │
-                                                       ▼
-                                            ┌────────────────────┐
-                                            │  Embedding Engine  │
-                                            │                    │
-                                            │ - Gemini API       │
-                                            │ - Sequential Mode  │
-                                            │ - Error Handling   │
-                                            │ - Retry Logic      │
-                                            └────────────────────┘
+┌─────────────────┐    ┌──────────────────┐    ┌─────────────────────┐
+│   Job Processor │───▶│  Token Counter   │───▶│  Processing Mode    │
+│                 │    │                  │    │     Decision        │
+│ - Receives job  │    │ - Count tokens   │    │                     │
+│ - Load chunks   │    │ - Progressive    │    │ chunks >= threshold │
+│                 │    │   save (50/batch)│    │   → Batch Mode      │
+└─────────────────┘    └──────────────────┘    │ chunks < threshold  │
+                                               │   → Sequential Mode │
+                                               └─────────────────────┘
+                                                        │
+                       ┌────────────────────────────────┼────────────────────────────────┐
+                       │                                │                                │
+                       ▼                                ▼                                │
+            ┌──────────────────┐              ┌──────────────────┐                       │
+            │   Batch Mode     │              │ Sequential Mode  │                       │
+            │                  │              │                  │                       │
+            │ - Queue requests │              │ - One-by-one     │                       │
+            │ - Pre-save chunks│              │ - Immediate save │                       │
+            │ - Submit batch   │              │ - Direct API     │                       │
+            └────────┬─────────┘              └──────────────────┘                       │
+                     │                                                                   │
+                     ▼                                                                   │
+            ┌──────────────────┐    ┌──────────────────┐    ┌──────────────────┐        │
+            │  Batch Submitter │───▶│   Gemini API     │───▶│  Batch Poller    │        │
+            │                  │    │                  │    │                  │        │
+            │ - Rate limiting  │    │ - Files API      │    │ - Poll status    │        │
+            │ - Exp. backoff   │    │ - Batches API    │    │ - Fetch results  │        │
+            │ - Retry logic    │    │                  │    │ - Update chunks  │        │
+            └──────────────────┘    └──────────────────┘    └──────────────────┘        │
+                     │                                               │                   │
+                     │              ┌──────────────────┐              │                   │
+                     └─────────────▶│  Batch Progress  │◀─────────────┘                   │
+                                    │    Tracking      │                                  │
+                                    │                  │                                  │
+                                    │ - Job status     │                                  │
+                                    │ - Retry state    │                                  │
+                                    │ - File URI cache │                                  │
+                                    └──────────────────┘                                  │
+                                             │                                            │
+                                             │ (on failure + fallback enabled)            │
+                                             └────────────────────────────────────────────┘
 ```
 
-## Priority System Deep Dive
+## Three-Layer Architecture
 
-### How Priorities Work
+### Layer 1: Batch Submission (Gemini Batches API)
 
-The priority system uses a multi-level queue architecture where jobs are processed based on their assigned priority level, queue position, and available capacity.
+**Location**: `internal/adapter/outbound/gemini/batch_embedding_client.go`
 
-#### Queue Processing Algorithm
+The batch submission layer interfaces directly with Google's Gemini Batches API:
 
-```python
-def process_queues():
-    while True:
-        # Priority order: realtime > interactive > background > batch
-        for priority in PRIORITY_ORDER:
-            if can_process(priority):
-                job = get_next_job(priority)
-                if job:
-                    process_batch(job, priority)
-```
+1. **File Upload**: Chunks are converted to JSONL format and uploaded via Google Files API
+2. **Job Creation**: Batch job submitted to Gemini with reference to uploaded file
+3. **Request ID Encoding**: UUIDs encoded as `chunk_<uuid_without_hyphens>` for roundtrip mapping
 
-#### Priority Characteristics
+**Key Constraints**:
+- Maximum 500 chunks per API batch (hard limit in Gemini API)
+- File URI persisted for idempotent retry on transient failures
 
-| Priority | Queue Position | Processing Rate | Resource Allocation | SLA Target |
-|----------|----------------|-----------------|--------------------|------------|
-| **Realtime** | 1st | Immediate | 40% of capacity | < 100ms |
-| **Interactive** | 2nd | Fast | 30% of capacity | < 1s |
-| **Background** | 3rd | Standard | 20% of capacity | < 5s |
-| **Batch** | 4th | Optimized | 10% of capacity | Best effort |
+### Layer 2: Progress Tracking
 
-### Resource Allocation Strategy
+**Location**: `internal/domain/entity/batch_job_progress.go`, `internal/application/worker/batch_poller.go`
 
-The system dynamically allocates processing resources based on:
-
-1. **Current queue depths** - Priorities with more waiting jobs get more capacity
-2. **SLA compliance** - Realtime and interactive maintain strict latency targets
-3. **Cost efficiency** - Background and batch maximize API usage efficiency
-4. **System health** - Overall system performance impacts allocation ratios
-
-#### Dynamic Resource Adjustment
+Tracks individual batch jobs through their complete lifecycle:
 
 ```
-High Load Scenario:
-Realtime:    60% of capacity (maintain SLA)
-Interactive: 25% of capacity (responsive)
-Background:  10% of capacity (reduced)
-Batch:        5% of capacity (minimal)
-
-Low Load Scenario:
-Realtime:    20% of capacity (reduced since minimal demand)
-Interactive: 20% of capacity (maintain responsiveness)
-Background:  30% of capacity (increased for efficiency)
-Batch:       30% of capacity (maximum efficiency)
+┌───────────────────┐
+│ pending_submission│ ◀─────────────────────────────┐
+└─────────┬─────────┘                               │
+          │ Submitter attempts                      │
+          ▼                                         │
+┌───────────────────┐                               │
+│    processing     │                               │
+└─────────┬─────────┘                               │
+          │ Poller checks status                    │
+          ├──────────────────┐                      │
+          ▼                  ▼                      │
+┌───────────────┐   ┌────────────────┐              │
+│   completed   │   │ retry_scheduled │─────────────┘
+└───────────────┘   └────────────────┘   (backoff expires)
+                            │
+                            ▼ (max retries exceeded)
+                    ┌───────────────┐
+                    │    failed     │
+                    └───────────────┘
 ```
 
-## Batching Mechanics
+**Batch Job States**:
 
-### Smart Batching Algorithm
+| State | Description |
+|-------|-------------|
+| `pending_submission` | Ready for first submission attempt |
+| `processing` | Submitted to Gemini, awaiting results |
+| `completed` | Successfully processed |
+| `retry_scheduled` | Scheduled for retry with backoff |
+| `failed` | Permanent failure (max retries exceeded) |
 
-The system uses an intelligent batching algorithm that considers multiple factors:
+### Layer 3: Queue Management
+
+**Location**: `internal/adapter/outbound/queue/batch_queue_manager.go`
+
+Manages queuing before batch submission using a simple FIFO (first-in-first-out) queue. Requests are processed in the order they are received, ensuring predictable and fair ordering.
+
+### Queue Statistics and Monitoring
+
+The queue manager tracks queue statistics:
 
 ```go
-type BatchDecision struct {
-    MinSize      int           // Minimum chunks for this batch
-    MaxSize      int           // Maximum chunks for this batch
-    TargetSize   int           // Optimal size for efficiency
-    WaitTime     time.Duration // Maximum wait time to fill batch
-    Priority     PriorityLevel // Priority for this batch
-}
-
-func determineBatchSize(chunks []Chunk, priority PriorityLevel) BatchDecision {
-    return BatchDecision{
-        MinSize:    getMinPrioritySize(priority),
-        MaxSize:    getMaxPrioritySize(priority),
-        TargetSize: calculateOptimalSize(chunks, priority),
-        WaitTime:   getWaitTime(priority),
-        Priority:   priority,
-    }
+// From batch_queue_manager.go QueueStats
+type QueueStats struct {
+    QueueSize      int  // Current queue depth
+    TotalProcessed int  // Total requests processed
+    TotalBatches   int  // Total batches created
+    TotalErrors    int  // Total processing errors
+    // ... other metrics
 }
 ```
 
-#### Batch Formation Rules
+### Submitting Embedding Requests
 
-1. **Priority Constraints**: Each priority has min/max batch size limits
-2. **Timeout Constraints**: Maximum wait time before processing partial batches
-3. **Efficiency Targets**: Target batch sizes for optimal API usage
-4. **Resource Limits**: Memory and processing capacity constraints
-5. **SLA Requirements**: Latency targets for different priorities
+When submitting embedding requests, create an `EmbeddingRequest`:
 
-### Batch Processing Flow
-
-#### 1. Job Submission
-```
-API Request
-├── Determine priority based on use case
-├── Calculate chunk count
-├── Estimate processing time
-└── Submit to appropriate priority queue
-```
-
-#### 2. Batch Formation
-```
-Queue Manager
-├── Monitor queue depth per priority
-├── Check timeout constraints
-├── Group chunks into batches
-├── Validate batch size constraints
-└── Submit to batch processor
-```
-
-#### 3. API Interaction
-```
-Batch Processor
-├── Rate limiting management
-├── API call preparation
-├── Request submission
-├── Response handling
-└── Error recovery
-```
-
-#### 4. Result Distribution
-```
-Result Handler
-├── Parse API response
-├── Update chunk embeddings
-├── Notify completion
-└── Update metrics
+```go
+request := &outbound.EmbeddingRequest{
+    RequestID: uuid.New().String(),
+    Text:      chunkContent,
+    Deadline:  timePtr(time.Now().Add(5 * time.Second)),  // Optional deadline
+    Metadata: map[string]interface{}{
+        "repository_id": repoID,
+        "chunk_id":      chunkID,
+    },
+}
 ```
 
 ## Processing Modes
 
-### 1. Sequential Mode
+### Mode Decision
 
-**When used**: Small batches, test embeddings, or fallback from batch mode
-
-**Characteristics**:
-- Process chunks one by one
-- Simple error handling
-- Higher API cost per chunk
-- Immediate feedback
-- Lower memory usage
-
-**Use Cases**:
-```yaml
-use_test_embeddings: true  # Sequential with synthetic embeddings
-threshold_chunks: 5        # Small repositories
-fallback_to_sequential: true # When batch processing fails
-```
-
-### 2. Batch Mode
-
-**When used**: Normal production operations with sufficient chunks
-
-**Characteristics**:
-- Process multiple chunks together
-- Lower API cost per chunk
-- Efficient resource usage
-- Complex error handling
-- Higher memory requirements
-
-**Batch API Integration**:
-- Google Gemini Batches API for large-scale processing
-- Asynchronous job submission
-- Polling for job completion
-- Result retrieval and processing
-
-#### Batch Processing States
+The system chooses between batch and sequential processing based on chunk count:
 
 ```go
-type BatchJobState int
-
-const (
-    BatchStatePending    BatchJobState = iota // Waiting to be submitted
-    BatchStateSubmitted                       // Submitted to Gemini API
-    BatchStateProcessing                      // Currently processing
-    BatchStateCompleted                       // Successfully completed
-    BatchStateFailed                          // Failed with error
-    BatchStateTimedOut                        // Exceeded processing time
-)
-```
-
-## Performance Optimization
-
-### Throughput vs Latency Trade-offs
-
-| Strategy | Throughput | Latency | Cost Efficiency | Use Case |
-|----------|------------|---------|-----------------|----------|
-| **Realtime + Small Batches** | Low | Minimal | Low | Live assistance |
-| **Interactive + Medium Batches** | Medium | Low | Medium | Web applications |
-| **Background + Large Batches** | High | Medium | High | Indexing jobs |
-| **Batch + Maximum Batches** | Maximum | High | Maximum | Bulk processing |
-
-### Batch Size Optimization
-
-The system continuously optimizes batch sizes based on:
-
-1. **Historical Performance** - Track success rates and processing times
-2. **API Rate Limits** - Adapt to current rate limiting conditions
-3. **System Load** - Scale batch sizes based on available resources
-4. **Error Rates** - Reduce batch sizes if error rates increase
-
-#### Adaptive Batching Algorithm
-
-```go
-func adaptiveBatching(currentSize int, metrics BatchMetrics) int {
-    if metrics.ErrorRate > ERROR_THRESHOLD {
-        return max(currentSize * 0.8, MIN_BATCH_SIZE)
-    }
-
-    if metrics.SuccessRate > SUCCESS_THRESHOLD &&
-       metrics.AvgLatency < LATENCY_TARGET {
-        return min(currentSize * 1.2, MAX_BATCH_SIZE)
-    }
-
-    return currentSize // Maintain current size
+if len(chunks) >= batchConfig.ThresholdChunks && batchProcessingEnabled {
+    // Use batch processing
+    processBatchEmbeddings(chunks)
+} else {
+    // Use sequential processing
+    processSequentialEmbeddings(chunks)
 }
 ```
 
-### Cost Optimization Strategies
+### Sequential Mode
 
-#### 1. API Token Usage
+**When used**:
+- Chunk count below threshold
+- Batch processing disabled
+- Fallback from failed batch operations
 
-- **Batch Mode**: Reduces API calls by up to 500x compared to sequential
-- **Smart Grouping**: Groups similar operations to maximize efficiency
-- **Rate Limit Awareness**: Avoids expensive rate limit violations
+**Characteristics**:
+- Process chunks one-by-one
+- Each embedding saved immediately to database
+- Higher API cost per chunk
+- Simple error handling
+- Lower memory usage
 
-#### 2. Processing Efficiency
+### Batch Mode
 
-- **Priority Scheduling**: Ensures high-value workloads get priority processing
-- **Resource Pooling**: Shares resources across multiple priority levels
-- **Background Optimization**: Uses idle capacity for background processing
+**When used**:
+- Chunk count meets or exceeds threshold
+- Batch processing enabled
+- Queue manager available
 
-## Monitoring and Metrics
+**Characteristics**:
+- Chunks pre-saved to database before API submission
+- Single API call for multiple chunks
+- Rate-limit aware submission with exponential backoff
+- Asynchronous polling for job completion
+- Lower API cost per chunk
 
-### Key Performance Indicators
+### Test Mode (Development)
+
+**Configuration**: `use_test_embeddings: true`
+
+**Behavior**:
+- Generates synthetic 768-dimensional vectors locally
+- Hash-based deterministic vectors (same content = same vector)
+- No API calls - completely offline
+- Fast iteration for development and testing
+
+## Token Counting
+
+Token counting is a pre-flight operation that runs before embedding generation:
+
+### Token Counting Modes
+
+| Mode | Behavior | Use Case |
+|------|----------|----------|
+| `all` | Count tokens for all chunks | Production (accurate billing) |
+| `sample` | Count X% of chunks | Large repositories (estimation) |
+| `on_demand` | Skip counting | Performance-critical paths |
+
+### Progressive Saving
+
+Token counts are saved progressively in batches of 50 chunks to:
+- Reduce memory pressure
+- Enable progress tracking
+- Allow recovery on interruption
+
+### Configuration
+
+```yaml
+token_counting:
+  enabled: true
+  mode: "all"              # "all", "sample", or "on_demand"
+  sample_percent: 10       # For "sample" mode
+  max_tokens_per_chunk: 8192   # Gemini embedding model limit
+```
+
+## Rate Limit Handling
+
+### Submission Retry Logic
+
+The batch submitter implements sophisticated rate limit handling:
+
+1. **Detection**: Identifies rate limit errors from Gemini API responses
+2. **Global Backoff**: Applies backoff to all pending submissions
+3. **Exponential Backoff**: Increases delay on consecutive failures
+4. **Idempotent Retry**: Reuses uploaded file URI to prevent duplicate uploads
+
+### Backoff Configuration
+
+```yaml
+batch_processing:
+  submission_initial_backoff: 1m   # Initial backoff on rate limit
+  submission_max_backoff: 30m      # Maximum backoff duration
+  max_submission_attempts: 10      # Max retries before permanent failure
+```
+
+### Backoff Progression
+
+```
+Attempt 1: Fail → Wait 1m
+Attempt 2: Fail → Wait 2m
+Attempt 3: Fail → Wait 4m
+Attempt 4: Fail → Wait 8m
+...
+Attempt N: Fail → Wait min(2^N minutes, 30m)
+```
+
+## Configuration Reference
+
+### Base Configuration (`config.yaml`)
+
+```yaml
+batch_processing:
+  enabled: true                    # Enable batch processing
+  threshold_chunks: 50             # Min chunks to trigger batch mode
+  max_batch_size: 500              # Max chunks per Gemini API batch
+  fallback_to_sequential: true     # Fallback on batch failures
+  use_test_embeddings: false       # Use synthetic vectors (dev only)
+
+  # Retry configuration
+  initial_backoff: 30s
+  max_backoff: 300s
+  max_retries: 3
+
+  # Submitter configuration
+  submitter_poll_interval: 5s
+  max_concurrent_submissions: 1
+  submission_initial_backoff: 1m
+  submission_max_backoff: 30m
+  max_submission_attempts: 10
+
+  # Poller configuration
+  poller_interval: 30s
+  max_concurrent_polls: 5
+
+  # Queue limits
+  queue_limits:
+    max_queue_size: 10000
+    max_wait_time: 30m
+
+  # Token counting
+  token_counting:
+    enabled: true
+    mode: "all"
+    sample_percent: 10
+    max_tokens_per_chunk: 8192
+```
+
+### Development Overrides (`config.dev.yaml`)
+
+```yaml
+batch_processing:
+  threshold_chunks: 10             # Lower threshold for testing
+  max_batch_size: 300              # Smaller batches
+  fallback_to_sequential: false    # Test batch mode without fallback
+  initial_backoff: 5s              # Shorter backoffs
+  max_backoff: 60s
+  max_retries: 2
+```
+
+### Production Overrides (`config.prod.yaml`)
+
+```yaml
+batch_processing:
+  threshold_chunks: 100            # Higher threshold for efficiency
+  max_batch_size: 1000             # Larger batches
+  fallback_to_sequential: true     # Ensure reliability
+  initial_backoff: 1m              # Longer backoffs
+  max_backoff: 10m
+  max_retries: 5
+  poller_interval: 60s             # Less frequent polling
+  max_concurrent_polls: 10         # More parallel polls
+
+  queue_limits:
+    max_queue_size: 50000          # Larger queue
+    max_wait_time: 60m
+```
+
+## Monitoring and Observability
+
+### Key Metrics
+
+The system emits OpenTelemetry metrics for monitoring:
 
 #### Throughput Metrics
-- **Chunks per Second**: Overall processing rate
-- **Batch Success Rate**: Percentage of successful batch operations
-- **API Efficiency**: Cost per chunk processed
-- **Queue Depth**: Number of pending jobs per priority
+- `batch_chunks_processed` - Total chunks processed
+- `batch_jobs_submitted` - Batch jobs submitted to Gemini
+- `batch_jobs_completed` - Successfully completed jobs
 
 #### Latency Metrics
-- **End-to-End Time**: From request to result delivery
-- **Queue Wait Time**: Time spent waiting in queue
-- **Processing Time**: Active processing duration
-- **API Response Time**: External API call duration
+- `batch_submission_latency` - Time from queue to submission
+- `batch_processing_latency` - Gemini processing time
+- `batch_end_to_end_latency` - Total processing time
 
-#### Quality Metrics
-- **Error Rate**: Percentage of failed operations
-- **Retry Rate**: Frequency of retry attempts
-- **Fallback Rate**: How often sequential fallback is used
+#### Error Metrics
+- `batch_submission_failures` - Failed submissions
+- `batch_rate_limit_hits` - Rate limit encounters
+- `batch_fallback_count` - Sequential fallback invocations
 
-### Monitoring Dashboard
+### Log Messages
 
-A comprehensive monitoring dashboard provides:
-
-1. **Real-time Queue Status**: Current queue depths and wait times
-2. **Performance Trends**: Historical throughput and latency patterns
-3. **Cost Analysis**: API usage and cost optimization opportunities
-4. **Error Analysis**: Failure patterns and root cause identification
-
-## Configuration Best Practices
-
-### Environment-Specific Settings
-
-#### Development Configuration
-```yaml
-batch_processing:
-  enabled: true
-  threshold_chunks: 5        # Low threshold for testing
-  use_test_embeddings: true  # Avoid API costs
-  max_batch_size: 25         # Small batches for quick iteration
-  poller_interval: 10s       # Frequent polling for debugging
-  default_priority: "background"
-  fallback_to_sequential: false # Test both modes
+**Test Mode Active**:
+```
+"Processing batch embedding results (TEST MODE)"
+"Using test embeddings for development"
 ```
 
-#### Staging Configuration
-```yaml
-batch_processing:
-  enabled: true
-  threshold_chunks: 25       # Medium threshold
-  use_test_embeddings: false # Real API for integration testing
-  max_batch_size: 100        # Medium batches
-  poller_interval: 30s       # Standard polling
-  default_priority: "background"
-  fallback_to_sequential: true # Robust fallback
+**Production Mode Active**:
+```
+"Processing batch embedding results (PRODUCTION MODE)"
+"chunk_count": 8269
 ```
 
-#### Production Configuration
-```yaml
-batch_processing:
-  enabled: true
-  threshold_chunks: 100      # High threshold for efficiency
-  use_test_embeddings: false # Production embeddings
-  max_batch_size: 500        # Large batches for cost efficiency
-  poller_interval: 60s       # Efficient polling
-  default_priority: "background"
-  fallback_to_sequential: true # Reliable fallback
-
-  # Prioritized batch sizes
-  batch_sizes:
-    realtime:
-      min: 5
-      max: 25
-      timeout: 5m
-    interactive:
-      min: 10
-      max: 50
-      timeout: 10m
-    background:
-      min: 50
-      max: 200
-      timeout: 30m
-    batch:
-      min: 100
-      max: 500
-      timeout: 60m
+**Fallback Triggered**:
 ```
-
-### Performance Tuning Guidelines
-
-#### 1. Batch Size Optimization
-- **Start Small**: Begin with conservative batch sizes
-- **Monitor Performance**: Track success rates and latency
-- **Scale Gradually**: Increase batch sizes as confidence grows
-- **Set Limits**: Establish max batch sizes based on memory constraints
-
-#### 2. Priority Configuration
-- **Match Use Cases**: Align priorities with application requirements
-- **Resource Allocation**: Design capacity distribution
-- **SLA Monitoring**: Track compliance with latency targets
-- **Dynamic Adjustment**: Adapt to changing workload patterns
-
-#### 3. Cost Management
-- **Threshold Tuning**: Set appropriate batch processing thresholds
-- **Rate Limit Awareness**: Configure for API rate limits
-- **Fallback Strategy**: Plan for cost-effective fallback mechanisms
-- **Usage Tracking**: Monitor API usage and costs
+"Batch processing failed, falling back to sequential"
+```
 
 ## Troubleshooting
 
 ### Common Issues
 
-#### 1. High Latency
-**Symptoms**: Slow response times, queue buildup
+#### Batch Mode Not Activating
 
-**Possible Causes**:
-- Batch sizes too large for available resources
-- API rate limiting
-- Insufficient worker concurrency
-- Network latency to external APIs
+**Symptoms**: Always using sequential processing
 
-**Solutions**:
-- Reduce `max_batch_size`
-- Increase `worker.concurrency`
-- Tune `poller_interval`
-- Check API rate limit configurations
+**Check**:
+1. `batch_processing.enabled` is `true`
+2. Chunk count meets `threshold_chunks`
+3. Queue manager initialized (check logs for "batch queue manager initialized")
 
-#### 2. Cost Overruns
-**Symptoms**: Higher than expected API costs
+#### Rate Limit Errors
 
-**Possible Causes**:
-- Low `threshold_chunks` causing sequential processing
-- Inefficient batch sizes
-- Frequent retries due to errors
+**Symptoms**: Submissions failing with rate limit errors
 
 **Solutions**:
-- Increase `threshold_chunks`
-- Optimize batch size configuration
-- Reduce error rates through better configuration
+1. Reduce `max_concurrent_submissions` to 1
+2. Increase `submission_initial_backoff`
+3. Check Gemini API quota limits
 
-#### 3. Queue Starvation
-**Symptoms**: Low priority queues never get processed
+#### High Latency
 
-**Possible Causes**:
-- High priority queues consuming all capacity
-- Insufficient overall processing resources
+**Symptoms**: Slow embedding generation
 
 **Solutions**:
-- Increase `worker.concurrency`
-- Adjust resource allocation ratios
-- Monitor queue depth statistics
+1. Increase `max_concurrent_polls` for faster status checking
+2. Reduce `poller_interval` for more frequent checks
+3. Consider reducing `max_batch_size` for faster individual batches
 
-### Debugging Tools
+#### Queue Buildup
 
-#### 1. Queue Inspection
+**Symptoms**: Requests waiting too long in queue
+
+**Solutions**:
+1. Increase `max_concurrent_submissions`
+2. Check for rate limit backoff (review logs)
+3. Increase worker concurrency
+
+### Debugging Commands
+
 ```bash
 # Check current queue status
 codechunking worker --debug --log-level debug
 
-# Monitor specific priority queues
-curl -s http://localhost:8080/metrics | grep queue_depth
-```
-
-#### 2. Batch Analysis
-```bash
-# Check batch processing performance
+# Monitor batch metrics
 curl -s http://localhost:8080/metrics | grep batch_
 
-# View recent batch jobs
-curl -s http://localhost:8080/admin/batch-jobs
-```
-
-#### 3. Performance Profiling
-```bash
-# Enable detailed performance logging
-CODECHUNK_LOG_LEVEL=debug codechunking worker --profile
-
-# Monitor resource usage
-top -p $(pgrep codechunking)
+# View worker logs with batch info
+make logs-worker | grep -E "(batch|embedding)"
 ```
 
 ## Integration Examples
 
-### Real-time Code Completion
-```go
-// Prioritize immediate processing
-job := &EmbeddingJob{
-    Priority:     "realtime",
-    Chunks:       completionChunks,
-    Deadline:     time.Now().Add(100 * time.Millisecond),
-    MaxBatchSize: 5, // Small for immediate processing
-}
-```
-
 ### Repository Indexing
+
 ```go
-// Efficient batch processing
 job := &EmbeddingJob{
-    Priority:     "background",
     Chunks:       repoChunks,
-    MaxBatchSize: 200, // Large for efficiency
-    Timeout:      30 * time.Minute,
+    MaxBatchSize: 200,  // Balanced for throughput
 }
 ```
 
 ### Bulk Migration
+
 ```go
-// Maximum throughput processing
 job := &EmbeddingJob{
-    Priority:     "batch",
     Chunks:       migrationChunks,
-    MaxBatchSize: 500, // Maximum size
-    Timeout:      60 * time.Minute,
+    MaxBatchSize: 500,  // Maximum efficiency
 }
 ```
 
-## Future Enhancements
+## Performance Characteristics
 
-### Planned Features
+### Throughput vs Latency Trade-offs
 
-1. **Dynamic Priority Adjustment**: Machine learning-based priority optimization
-2. **Predictive Batching**: Anticipate optimal batch sizes based on workload patterns
-3. **Cost-aware Scheduling**: Process based on real-time API cost optimization
-4. **Multi-region Processing**: Distributed batch processing across regions
+| Strategy | Throughput | Latency | Cost Efficiency |
+|----------|------------|---------|-----------------|
+| Small Batches | Low | Minimal | Low |
+| Medium Batches | Medium | Low | Medium |
+| Large Batches | High | Medium | High |
+| Maximum Batches | Maximum | High | Maximum |
 
-### Performance Targets
+### Cost Optimization
 
-- **Realtime**: < 50ms end-to-end latency
-- **Interactive**: < 500ms end-to-end latency
-- **Background**: < 5s end-to-end latency
-- **Batch**: Maximum throughput with < 1% error rate
-- **Cost**: < $0.001 per chunk processed
+- **Batch Mode**: Reduces API calls significantly compared to sequential
+- **Token Counting**: Enables accurate cost prediction and billing
+- **Rate Limit Awareness**: Avoids expensive retry storms
 
-This guide provides comprehensive understanding of the batch processing system for both operators and developers working with the CodeChunking system.
+## Verifying Batch Processing
+
+To confirm batch processing is working correctly:
+
+1. **Check Configuration**:
+   - `use_test_embeddings: false` (for production)
+   - `batch_processing.enabled: true`
+   - `CODECHUNK_GEMINI_API_KEY` environment variable set
+
+2. **Monitor Logs**:
+   - Look for "Processing batch embedding results (PRODUCTION MODE)"
+   - Verify chunk counts in batch submissions
+
+3. **Review Metrics**:
+   - `batch_jobs_submitted` should increase
+   - `batch_fallback_count` should remain low
+
+See `BATCH_JOB_STATUS.md` for additional troubleshooting and monitoring guidance.
