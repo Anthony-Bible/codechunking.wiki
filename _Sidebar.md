@@ -22,7 +22,7 @@
 
   - [[Batch Processing Guide]]
 
-  - [[search guide]]
+  - [[search api guide]]
 
 </details>
 
