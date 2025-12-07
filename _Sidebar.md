@@ -20,8 +20,8 @@
 <details closed>
   <summary>Usage Guides </summary>
 
+  - [[Client CLI Guide]]
   - [[Batch Processing Guide]]
-
   - [[search api guide]]
 
 </details>

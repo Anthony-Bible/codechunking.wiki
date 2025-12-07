@@ -18,5 +18,6 @@ Welcome to the codechunking wiki!
 
 ## Usage
 
+- [[Client CLI Guide]] - *Using the CLI with AI agents and automation*
 - [[Batch Processing Guide]] - *Architecture and optimization*
 - [[search guide]]
